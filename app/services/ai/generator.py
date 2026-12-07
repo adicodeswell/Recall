@@ -5,12 +5,11 @@ from uuid import uuid4
 from fastapi import status
 from langchain_core.documents import Document
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.prompts import ChatPromptTemplate
 
 from app.core.exceptions import RecallError
 from app.schemas.assessment import GeneratedQuestion, QuestionBatch
 from app.schemas.session import SessionConfigRequest
-from app.services.ai.llm_factory import map_provider_error
+from app.services.ai.llm_factory import invoke_structured_chain
 from app.services.ai.verifier import verify_question_batch
 
 _SYSTEM_PROMPT = """You are Recall's diagnostic active-recall question generator.
@@ -40,13 +39,18 @@ Requested question count: {question_count}
 </study_notes>"""
 
 
-def _format_context(chunks: list[Document]) -> str:
-    """Format retrieved chunks with explicit chunk_id tags for citation."""
+def _format_context(chunks: list[Document], max_chars: int = 5500) -> str:
+    """Format retrieved chunks with explicit chunk_id tags within a character budget."""
     blocks: list[str] = []
+    total_chars = 0
     for chunk in chunks:
         chunk_id = chunk.metadata.get("chunk_id", "unknown")
         page_num = chunk.metadata.get("page_number", 1)
-        blocks.append(f"[chunk_id={chunk_id} | page={page_num}]\n{chunk.page_content}")
+        block = f"[chunk_id={chunk_id} | page={page_num}]\n{chunk.page_content}"
+        if blocks and total_chars + len(block) > max_chars:
+            break
+        blocks.append(block)
+        total_chars += len(block)
     return "\n\n".join(blocks)
 
 
@@ -57,32 +61,21 @@ def _invoke_generation(
     retry_note: str = "",
 ) -> QuestionBatch:
     """Run one LangChain structured-output generation call."""
-    prompt = ChatPromptTemplate.from_messages(
-        [("system", _SYSTEM_PROMPT), ("human", _HUMAN_PROMPT)]
+    return invoke_structured_chain(
+        chat_model=chat_model,
+        system_prompt=_SYSTEM_PROMPT,
+        human_prompt=_HUMAN_PROMPT,
+        inputs={
+            "topic": config.topic or "Any (broad revision across notes)",
+            "assessment_mode": config.assessment_mode,
+            "depth_focus": config.depth_focus,
+            "difficulty": config.difficulty,
+            "question_count": config.question_count,
+            "retry_note": retry_note,
+            "context": context,
+        },
+        schema=QuestionBatch,
     )
-    structured_llm = chat_model.with_structured_output(QuestionBatch)
-    chain = prompt | structured_llm
-
-    try:
-        result = chain.invoke(
-            {
-                "topic": config.topic or "Any (broad revision across notes)",
-                "assessment_mode": config.assessment_mode,
-                "depth_focus": config.depth_focus,
-                "difficulty": config.difficulty,
-                "question_count": config.question_count,
-                "retry_note": retry_note,
-                "context": context,
-            }
-        )
-    except RecallError:
-        raise
-    except Exception as exc:
-        raise map_provider_error(exc) from exc
-
-    if isinstance(result, QuestionBatch):
-        return result
-    return QuestionBatch.model_validate(result)
 
 
 def generate_verified_questions(

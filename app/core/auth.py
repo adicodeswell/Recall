@@ -1,5 +1,8 @@
-"""JWT authentication, user lookup, and free demo-tier quota enforcement."""
+"""JWT authentication, password hashing, role authorization, and demo quota."""
 
+import hashlib
+import hmac
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -13,15 +16,71 @@ from app.db.database import get_db_engine
 from app.db.models import User
 
 
-def create_access_token(user_id: str, settings: Settings) -> str:
-    """Sign a short-lived JWT access token for an authenticated user."""
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using PBKDF2-HMAC-SHA256 with a random salt."""
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return f"pbkdf2_sha256${salt}${digest.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a plaintext password against a stored PBKDF2-HMAC-SHA256 hash."""
+    parts = stored_hash.split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    _, salt, expected_hex = parts
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return hmac.compare_digest(digest.hex(), expected_hex)
+
+
+def create_access_token(user_id: str, settings: Settings, role: str = "user") -> str:
+    """Sign a JWT access token carrying user_id and role."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
+        "role": role,
+        "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.jwt_expire_minutes),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def create_oauth_state(provider: str, settings: Settings) -> str:
+    """Sign a short-lived CSRF state token for OAuth2 redirects."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "provider": provider,
+        "nonce": secrets.token_hex(12),
+        "type": "oauth_state",
+        "exp": now + timedelta(minutes=10),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def verify_oauth_state(state: str | None, expected_provider: str, settings: Settings) -> None:
+    """Validate the OAuth2 CSRF state token returned by the provider."""
+    if not state:
+        raise RecallError(
+            code="INVALID_OAUTH_STATE",
+            message="Missing OAuth state parameter.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    try:
+        payload = jwt.decode(state, settings.jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError as exc:
+        raise RecallError(
+            code="INVALID_OAUTH_STATE",
+            message="Invalid or expired OAuth state parameter.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        ) from exc
+
+    if payload.get("type") != "oauth_state" or payload.get("provider") != expected_provider:
+        raise RecallError(
+            code="INVALID_OAUTH_STATE",
+            message="OAuth state mismatch.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 def decode_access_token(token: str, settings: Settings) -> str:
@@ -68,6 +127,17 @@ async def get_current_user(
             code="UNAUTHORIZED",
             message="User account was not found.",
             status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+    return user
+
+
+async def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    """Authorization dependency restricting access to admin users."""
+    if user.role != "admin":
+        raise RecallError(
+            code="FORBIDDEN",
+            message="Admin privileges are required for this action.",
+            status_code=status.HTTP_403_FORBIDDEN,
         )
     return user
 

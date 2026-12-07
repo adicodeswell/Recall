@@ -135,3 +135,47 @@ async def test_user_isolation_demo_quota_and_restart_hydration(tmp_path: Path) -
         sess_after = await client2.get(f"/api/v1/sessions/{session_id}", headers=a_hdr)
         assert sess_after.status_code == 200
         assert sess_after.json()["session_id"] == session_id
+
+
+async def test_email_password_register_login_and_production_guards(tmp_path: Path) -> None:
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'auth.db'}"
+    prod_settings = Settings(environment="production", database_url=db_url)
+    app = create_app(settings=prod_settings, embeddings=IsoEmbeddings())
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Dev login is disabled in production
+        dev_resp = await client.post("/api/v1/auth/dev-login", json={"email": "x@recall.local"})
+        assert dev_resp.status_code == 403
+
+        # Register new user
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "ada@uni.edu", "name": "Ada Lovelace", "password": "strongpassword123"},
+        )
+        assert reg.status_code == 201
+        assert reg.json()["user"]["role"] == "user"
+
+        # Duplicate registration -> 409
+        dup = await client.post(
+            "/api/v1/auth/register",
+            json={"email": "ada@uni.edu", "name": "Ada", "password": "strongpassword123"},
+        )
+        assert dup.status_code == 409
+
+        # Wrong password -> 401
+        bad_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "ada@uni.edu", "password": "wrong-password"},
+        )
+        assert bad_login.status_code == 401
+
+        # Valid login -> 200 + /me works
+        good_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "ada@uni.edu", "password": "strongpassword123"},
+        )
+        assert good_login.status_code == 200
+        token = good_login.json()["access_token"]
+        me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.status_code == 200
+        assert me.json()["email"] == "ada@uni.edu"

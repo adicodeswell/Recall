@@ -20,6 +20,7 @@ export interface ErrorEnvelope {
 }
 
 export interface AuthProvidersResponse {
+  email_password: boolean;
   google: boolean;
   github: boolean;
   dev_login: boolean;
@@ -29,6 +30,7 @@ export interface UserProfile {
   id: string;
   email: string;
   name: string;
+  role: string;
   avatar_url: string | null;
   oauth_provider: string;
   daily_demo_calls: number;
@@ -77,6 +79,7 @@ export interface DocumentIngestResponse {
   page_count: number;
   chunk_count: number;
   indexed: boolean;
+  already_existed?: boolean;
   total_chars: number;
   pages: IngestedPage[];
 }
@@ -89,6 +92,7 @@ export interface DocumentSummary {
   page_count: number;
   chunk_count: number;
   total_chars: number;
+  created_at?: string | null;
 }
 
 export interface TextIngestRequest {

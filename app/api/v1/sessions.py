@@ -188,7 +188,7 @@ async def create_session(
     provider_hdr, key_hdr, model_hdr = llm_headers
     llm_config = resolve_llm_config(settings, provider_hdr, key_hdr, model_hdr)
 
-    top_k = max(6, payload.question_count * 2)
+    top_k = min(8, max(5, payload.question_count + 1))
     chunks = select_evidence(
         store=index_store,
         document_ids=payload.document_ids,

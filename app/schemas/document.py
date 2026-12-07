@@ -23,6 +23,7 @@ class DocumentIngestResponse(BaseModel):
     page_count: int
     chunk_count: int = 0
     indexed: bool = False
+    already_existed: bool = False
     total_chars: int
     pages: list[IngestedPage]
 
@@ -60,6 +61,7 @@ class DocumentSummary(BaseModel):
     page_count: int
     chunk_count: int
     total_chars: int
+    created_at: str | None = None
 
 
 class EvidenceSearchRequest(BaseModel):

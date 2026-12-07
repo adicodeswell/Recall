@@ -4,7 +4,6 @@ import time
 
 from fastapi import status
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.prompts import ChatPromptTemplate
 
 from app.core.exceptions import RecallError
 from app.schemas.assessment import (
@@ -15,7 +14,7 @@ from app.schemas.assessment import (
     PointResult,
     SourceCitation,
 )
-from app.services.ai.llm_factory import map_provider_error
+from app.services.ai.llm_factory import invoke_structured_chain
 from app.services.retrieval.vector_store import DocumentIndexStore
 
 _SKIP_PHRASES = {"", "i don't know", "i dont know", "idk", "skip", "pass"}
@@ -193,34 +192,23 @@ def evaluate_submission(
         f"[{item.chunk_id}] {item.excerpt}" for item in question.evidence
     )
 
-    prompt = ChatPromptTemplate.from_messages(
-        [("system", _GRADING_SYSTEM_PROMPT), ("human", _GRADING_HUMAN_PROMPT)]
-    )
-    chain = prompt | chat_model.with_structured_output(LLMGradeOutput)
-
     try:
-        raw_grade = chain.invoke(
-            {
+        grade = invoke_structured_chain(
+            chat_model=chat_model,
+            system_prompt=_GRADING_SYSTEM_PROMPT,
+            human_prompt=_GRADING_HUMAN_PROMPT,
+            inputs={
                 "strictness": strictness,
                 "question": question.question,
                 "key_points": numbered_points,
                 "evidence": evidence_text,
                 "student_answer": cleaned_answer,
-            }
+            },
+            schema=LLMGradeOutput,
         )
     except RecallError as err:
         err.details = {"preserved_answer": cleaned_answer}
         raise
-    except Exception as exc:
-        mapped = map_provider_error(exc)
-        mapped.details = {"preserved_answer": cleaned_answer}
-        raise mapped from exc
-
-    grade = (
-        raw_grade
-        if isinstance(raw_grade, LLMGradeOutput)
-        else LLMGradeOutput.model_validate(raw_grade)
-    )
     elapsed = int((time.perf_counter() - started) * 1000)
 
     return FeedbackResponse(

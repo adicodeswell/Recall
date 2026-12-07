@@ -40,8 +40,8 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
 
     # Ingestion & Limits
-    max_file_size_mb: int = 10
-    max_pages: int = 100
+    max_file_size_mb: int = 25
+    max_pages: int = 500
     min_chars_per_pdf_page: int = 50
     min_text_chars: int = 20
     default_chunk_size: int = 1000

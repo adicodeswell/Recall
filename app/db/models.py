@@ -12,11 +12,13 @@ def utc_now() -> datetime:
 
 
 class User(SQLModel, table=True):
-    """Authenticated user account created via Google or GitHub OAuth."""
+    """Authenticated user account created via email/password or OAuth."""
 
     id: str = Field(default_factory=lambda: str(uuid4()), primary_key=True)
     email: str = Field(index=True)
     name: str
+    password_hash: str | None = None
+    role: str = "user"
     avatar_url: str | None = None
     oauth_provider: str = Field(index=True)
     oauth_sub: str = Field(index=True)
@@ -33,6 +35,7 @@ class DocumentRecord(SQLModel, table=True):
     source_name: str
     file_type: str
     subject_tag: str | None = None
+    content_hash: str | None = Field(default=None, index=True)
     page_count: int
     chunk_count: int
     total_chars: int

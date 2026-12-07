@@ -108,9 +108,16 @@ async def test_provider_validate_and_session_zero_rubric_leakage(tmp_path: Path)
         login = await client.post("/api/v1/auth/dev-login", json={"email": "sess@recall.local"})
         auth_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-        # 1. Validate user key
+        # 1. Validate user key (requires auth)
+        unauth_val = await client.post(
+            "/api/v1/providers/validate",
+            json={"provider": "groq", "api_key": "gsk_user_test_key"},
+        )
+        assert unauth_val.status_code == 401
+
         val_resp = await client.post(
             "/api/v1/providers/validate",
+            headers=auth_headers,
             json={"provider": "groq", "api_key": "gsk_user_test_key"},
         )
         assert val_resp.status_code == 200

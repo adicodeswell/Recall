@@ -2,8 +2,10 @@
 
 from fastapi import APIRouter, Depends, Request
 
+from app.core.auth import get_current_user
 from app.core.config import Settings, get_app_settings
 from app.core.security import resolve_llm_config
+from app.db.models import User
 from app.schemas.provider import ProviderValidateRequest, ProviderValidateResponse
 from app.services.ai.llm_factory import validate_provider_key
 
@@ -18,6 +20,7 @@ router = APIRouter(prefix="/providers", tags=["providers"])
 async def validate_provider(
     payload: ProviderValidateRequest,
     request: Request,
+    _user: User = Depends(get_current_user),
     settings: Settings = Depends(get_app_settings),
 ) -> ProviderValidateResponse:
     """Verify a user-pasted API key before starting a diagnostic session."""

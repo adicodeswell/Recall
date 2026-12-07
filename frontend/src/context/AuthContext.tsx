@@ -55,7 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoadingUser(false);
       return;
     }
-    setLoadingUser(true);
+    // Only block rendering on initial load when no user profile is loaded yet.
+    setLoadingUser((prev) => (user === null ? true : prev));
     try {
       const profile = await apiClient.getMe(token);
       setUser(profile);
@@ -64,11 +65,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoadingUser(false);
     }
-  }, [token, logout]);
+  }, [token, user, logout]);
 
   useEffect(() => {
     void refreshUser();
-  }, [refreshUser]);
+    // Only re-fetch automatically when the auth token changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   return (
     <AuthContext.Provider

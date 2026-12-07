@@ -118,3 +118,22 @@ class DocumentIndexStore:
             k=k,
             filter=filter_by_doc,
         )
+
+    def search_with_scores(
+        self,
+        query: str,
+        document_ids: list[str],
+        k: int = 24,
+    ) -> list[tuple[Document, float]]:
+        """Retrieve top-k chunks with similarity scores restricted to document_ids."""
+        allowed_ids = set(document_ids)
+
+        def filter_by_doc(doc: Document) -> bool:
+            """Keep only chunks belonging to the requested document IDs."""
+            return doc.metadata.get("document_id") in allowed_ids
+
+        return self._vector_store.similarity_search_with_score(
+            query=query,
+            k=k,
+            filter=filter_by_doc,
+        )

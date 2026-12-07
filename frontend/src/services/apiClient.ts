@@ -98,6 +98,20 @@ export const apiClient = {
     return request<AuthProvidersResponse>("/auth/providers");
   },
 
+  register(email: string, name: string, password: string): Promise<TokenResponse> {
+    return request<TokenResponse>("/auth/register", {
+      method: "POST",
+      json: { email, name, password },
+    });
+  },
+
+  login(email: string, password: string): Promise<TokenResponse> {
+    return request<TokenResponse>("/auth/login", {
+      method: "POST",
+      json: { email, password },
+    });
+  },
+
   devLogin(email: string, name: string): Promise<TokenResponse> {
     return request<TokenResponse>("/auth/dev-login", {
       method: "POST",
@@ -109,9 +123,13 @@ export const apiClient = {
     return request<UserProfile>("/auth/me", { token });
   },
 
-  validateProvider(payload: ProviderValidateRequest): Promise<ProviderValidateResponse> {
+  validateProvider(
+    token: string,
+    payload: ProviderValidateRequest
+  ): Promise<ProviderValidateResponse> {
     return request<ProviderValidateResponse>("/providers/validate", {
       method: "POST",
+      token,
       json: payload,
     });
   },

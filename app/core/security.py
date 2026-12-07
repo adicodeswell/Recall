@@ -11,7 +11,7 @@ from app.core.exceptions import RecallError
 ProviderName = Literal["groq", "openai", "anthropic", "gemini", "ollama"]
 
 DEFAULT_MODELS: dict[str, str] = {
-    "groq": "llama-3.3-70b-versatile",
+    "groq": "openai/gpt-oss-120b",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-sonnet-latest",
     "gemini": "gemini-2.5-flash",

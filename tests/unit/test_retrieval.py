@@ -141,3 +141,67 @@ def test_retrieval_hit_at_k_across_cs_subjects() -> None:
     # Untargeted breadth sampling
     sampled = select_evidence(store, ["os-doc", "dbms-doc", "net-doc"], topic=None, top_k=3)
     assert len(sampled) == 3
+
+
+def test_page_cluster_prefers_primary_section_over_isolated_mention() -> None:
+    class SchedulingEmbeddings(Embeddings):
+        _terms = ["cpu", "scheduling", "fcfs", "disk", "memory"]
+
+        def _embed(self, text: str) -> list[float]:
+            lowered = text.lower()
+            vec = [float(lowered.count(term)) for term in self._terms]
+            if sum(vec) == 0.0:
+                vec[-1] = 0.01
+            return vec
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return [self._embed(t) for t in texts]
+
+        def embed_query(self, text: str) -> list[float]:
+            return self._embed(text)
+
+    store = DocumentIndexStore(embeddings=SchedulingEmbeddings())
+
+    pages: list[IngestedPage] = []
+    # Pages 48-51: dense CPU Scheduling chapter
+    for page_num in (48, 49, 50, 51):
+        text = f"Page {page_num}: CPU Scheduling decides which ready process runs on the CPU next."
+        pages.append(
+            IngestedPage(
+                page_index=page_num - 1,
+                page_number=page_num,
+                char_offset=page_num * 100,
+                char_count=len(text),
+                text=text,
+            )
+        )
+
+    # Page 151: isolated mention in Disk Scheduling
+    isolated_text = "Page 151: Disk arm movement can use FCFS scheduling or SCAN."
+    pages.append(
+        IngestedPage(
+            page_index=150,
+            page_number=151,
+            char_offset=15000,
+            char_count=len(isolated_text),
+            text=isolated_text,
+        )
+    )
+
+    chunks = chunk_pages("os-161", "OperatingSystem.pdf", pages, chunk_size=500, chunk_overlap=50)
+    summary = DocumentSummary(
+        document_id="os-161",
+        source_name="OperatingSystem.pdf",
+        file_type="pdf",
+        page_count=len(pages),
+        chunk_count=len(chunks),
+        total_chars=15500,
+    )
+    store.index_document(summary, chunks)
+
+    selected = select_evidence(store, ["os-161"], topic="CPU Scheduling", top_k=4)
+    selected_pages = [doc.metadata["page_number"] for doc in selected]
+
+    assert len(selected) == 4
+    assert all(48 <= page <= 51 for page in selected_pages)
+    assert 151 not in selected_pages

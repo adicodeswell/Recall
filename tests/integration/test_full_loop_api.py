@@ -194,10 +194,15 @@ async def test_full_diagnostic_retry_and_revision_loop(tmp_path: Path) -> None:
         assert sub0.json()["verdict"] == "partial"
         assert sub0.json()["citations"][0]["source_name"] == "DBMS Indexing"
 
+        wrong_opt_id = next(
+            opt["option_id"]
+            for opt in sess_data["questions"][1]["options"]
+            if opt["text"] == "Point lookups"
+        )
         sub1 = await client.post(
             f"/api/v1/sessions/{session_id}/questions/{q1_id}/submit",
             headers=auth,
-            json={"selected_option_id": "a", "confidence_level": 5},
+            json={"selected_option_id": wrong_opt_id, "confidence_level": 5},
         )
         assert sub1.status_code == 200
         assert sub1.json()["verdict"] == "incorrect"

@@ -54,10 +54,17 @@ async def test_ingest_list_search_and_delete_flow(tmp_path: Path) -> None:
         login = await client.post("/api/v1/auth/dev-login", json={"email": "docuser@recall.local"})
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
+        pdf_bytes = _sample_pdf_bytes()
         pdf_resp = await client.post(
             "/api/v1/documents/ingest",
             headers=headers,
-            files={"file": ("vm.pdf", _sample_pdf_bytes(), "application/pdf")},
+            files={"file": ("vm.pdf", pdf_bytes, "application/pdf")},
+            data={"subject_tag": "Operating Systems"},
+        )
+        dup_pdf_resp = await client.post(
+            "/api/v1/documents/ingest",
+            headers=headers,
+            files={"file": ("vm.pdf", pdf_bytes, "application/pdf")},
             data={"subject_tag": "Operating Systems"},
         )
         text_resp = await client.post(
@@ -91,6 +98,9 @@ async def test_ingest_list_search_and_delete_flow(tmp_path: Path) -> None:
     assert pdf_resp.status_code == 201
     assert pdf_resp.json()["indexed"] is True
     assert pdf_resp.json()["chunk_count"] >= 1
+    assert dup_pdf_resp.status_code == 201
+    assert dup_pdf_resp.json()["already_existed"] is True
+    assert dup_pdf_resp.json()["document_id"] == pdf_resp.json()["document_id"]
 
     assert text_resp.status_code == 201
     assert text_resp.json()["indexed"] is True

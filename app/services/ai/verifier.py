@@ -1,5 +1,7 @@
 """Provenance and structural verification for generated questions."""
 
+import random
+
 from langchain_core.documents import Document
 
 from app.schemas.assessment import GeneratedQuestion, QuestionBatch
@@ -35,6 +37,17 @@ def _is_valid_mcq(question: GeneratedQuestion) -> bool:
     return correct_count == 1
 
 
+def _shuffle_mcq_options(question: GeneratedQuestion) -> None:
+    """Randomize MCQ option order so the LLM's position bias is eliminated."""
+    if question.question_type != "mcq" or len(question.options) < 2:
+        return
+    random.shuffle(question.options)
+    labels = ("a", "b", "c", "d", "e", "f")
+    for idx, opt in enumerate(question.options):
+        if idx < len(labels):
+            opt.option_id = labels[idx]
+
+
 def verify_question_batch(
     batch: QuestionBatch,
     chunks: list[Document],
@@ -64,6 +77,7 @@ def verify_question_batch(
         if not _is_valid_evidence(question, chunk_map):
             continue
 
+        _shuffle_mcq_options(question)
         seen_questions.add(normalized_q)
         verified.append(question)
 

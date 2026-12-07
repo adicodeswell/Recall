@@ -1,5 +1,8 @@
 """Document ingestion, indexing, management, and evidence retrieval endpoints."""
 
+import hashlib
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
 from langchain_core.documents import Document
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -71,6 +74,7 @@ async def get_index_store(
                 page_count=d.page_count,
                 chunk_count=d.chunk_count,
                 total_chars=d.total_chars,
+                created_at=d.created_at.isoformat(),
             )
             store.index_document(summary, chunks_by_doc.get(d.id, []), user_id=d.user_id)
 
@@ -78,9 +82,56 @@ async def get_index_store(
     return store
 
 
+def _compute_content_hash(
+    raw_bytes: bytes,
+    start_page: int | None,
+    end_page: int | None,
+    chunk_size: int,
+    chunk_overlap: int,
+) -> str:
+    """Create a deterministic hash of file content and chunking/page scope."""
+    hasher = hashlib.sha256()
+    hasher.update(raw_bytes)
+    scope = f"|{start_page}|{end_page}|{chunk_size}|{chunk_overlap}"
+    hasher.update(scope.encode("utf-8"))
+    return hasher.hexdigest()
+
+
+async def _find_existing_document(
+    engine: AsyncEngine,
+    user_id: str,
+    content_hash: str,
+    store: DocumentIndexStore,
+) -> DocumentIngestResponse | None:
+    """Return an existing DocumentIngestResponse if the user already indexed this exact content."""
+    async with AsyncSession(engine, expire_on_commit=False) as db:
+        stmt = select(DocumentRecord).where(
+            DocumentRecord.user_id == user_id,
+            DocumentRecord.content_hash == content_hash,
+        )
+        existing = (await db.exec(stmt)).first()
+
+    if existing is None or store.get_document(existing.id, user_id=user_id) is None:
+        return None
+
+    return DocumentIngestResponse(
+        document_id=existing.id,
+        source_name=existing.source_name,
+        file_type=existing.file_type,
+        subject_tag=existing.subject_tag,
+        page_count=existing.page_count,
+        chunk_count=existing.chunk_count,
+        indexed=True,
+        already_existed=True,
+        total_chars=existing.total_chars,
+        pages=[],
+    )
+
+
 async def _index_and_persist(
     result: DocumentIngestResponse,
     user_id: str,
+    content_hash: str,
     store: DocumentIndexStore,
     engine: AsyncEngine,
     chunk_size: int,
@@ -94,6 +145,7 @@ async def _index_and_persist(
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
     )
+    created_at = datetime.now(timezone.utc)
     summary = DocumentSummary(
         document_id=result.document_id,
         source_name=result.source_name,
@@ -102,6 +154,7 @@ async def _index_and_persist(
         page_count=result.page_count,
         chunk_count=len(chunks),
         total_chars=result.total_chars,
+        created_at=created_at.isoformat(),
     )
     store.index_document(summary=summary, chunks=chunks, user_id=user_id)
 
@@ -113,9 +166,11 @@ async def _index_and_persist(
                 source_name=result.source_name,
                 file_type=result.file_type,
                 subject_tag=result.subject_tag,
+                content_hash=content_hash,
                 page_count=result.page_count,
                 chunk_count=len(chunks),
                 total_chars=result.total_chars,
+                created_at=created_at,
             )
         )
         for chunk in chunks:
@@ -159,6 +214,17 @@ async def ingest_document(
 ) -> DocumentIngestResponse:
     """Validate, extract, chunk, and index an uploaded study document for the user."""
     content = await file.read()
+    resolved_chunk_size = chunk_size or settings.default_chunk_size
+    resolved_overlap = (
+        chunk_overlap if chunk_overlap is not None else settings.default_chunk_overlap
+    )
+    content_hash = _compute_content_hash(
+        content, start_page, end_page, resolved_chunk_size, resolved_overlap
+    )
+    existing = await _find_existing_document(engine, user.id, content_hash, store)
+    if existing is not None:
+        return existing
+
     result = ingest_file_bytes(
         filename=file.filename,
         content=content,
@@ -170,12 +236,11 @@ async def ingest_document(
     return await _index_and_persist(
         result=result,
         user_id=user.id,
+        content_hash=content_hash,
         store=store,
         engine=engine,
-        chunk_size=chunk_size or settings.default_chunk_size,
-        chunk_overlap=(
-            chunk_overlap if chunk_overlap is not None else settings.default_chunk_overlap
-        ),
+        chunk_size=resolved_chunk_size,
+        chunk_overlap=resolved_overlap,
     )
 
 
@@ -193,6 +258,23 @@ async def ingest_text(
     engine: AsyncEngine = Depends(get_db_engine),
 ) -> DocumentIngestResponse:
     """Validate, chunk, and index raw pasted text notes for the user."""
+    resolved_chunk_size = payload.chunk_size or settings.default_chunk_size
+    resolved_overlap = (
+        payload.chunk_overlap
+        if payload.chunk_overlap is not None
+        else settings.default_chunk_overlap
+    )
+    content_hash = _compute_content_hash(
+        payload.text.strip().encode("utf-8"),
+        None,
+        None,
+        resolved_chunk_size,
+        resolved_overlap,
+    )
+    existing = await _find_existing_document(engine, user.id, content_hash, store)
+    if existing is not None:
+        return existing
+
     result = ingest_raw_text(
         text=payload.text,
         title=payload.title,
@@ -202,15 +284,17 @@ async def ingest_text(
     return await _index_and_persist(
         result=result,
         user_id=user.id,
+        content_hash=content_hash,
         store=store,
         engine=engine,
-        chunk_size=payload.chunk_size or settings.default_chunk_size,
-        chunk_overlap=(
-            payload.chunk_overlap
-            if payload.chunk_overlap is not None
-            else settings.default_chunk_overlap
-        ),
+        chunk_size=resolved_chunk_size,
+        chunk_overlap=resolved_overlap,
     )
+
+
+def _created_at_sort_key(doc: DocumentSummary) -> str:
+    """Sort key for ordering documents newest-first by creation timestamp."""
+    return doc.created_at or ""
 
 
 @router.get(
@@ -222,8 +306,10 @@ async def list_documents(
     user: User = Depends(get_current_user),
     store: DocumentIndexStore = Depends(get_index_store),
 ) -> list[DocumentSummary]:
-    """Return summaries of all documents owned by the authenticated user."""
-    return store.list_documents(user_id=user.id)
+    """Return summaries of all documents owned by the authenticated user, newest first."""
+    docs = store.list_documents(user_id=user.id)
+    docs.sort(key=_created_at_sort_key, reverse=True)
+    return docs
 
 
 @router.delete(
