@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Local DB & Vector Stores
+*.db
+*.sqlite
+*.sqlite3
+data/
+faiss_index/
+
+# Testing & Tooling
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
