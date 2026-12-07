@@ -52,17 +52,44 @@ export function LoginPage() {
   const hasOAuth = Boolean(providers?.google || providers?.github);
 
   return (
-    <main className="grid min-h-screen grid-cols-1 bg-paper lg:grid-cols-12">
+    <main className="relative grid min-h-screen grid-cols-1 overflow-hidden bg-paper lg:grid-cols-12">
+      {/* Abstract Motif 1: Top-right architectural arcs & dot matrix */}
+      <svg
+        viewBox="0 0 360 320"
+        fill="none"
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 z-10 hidden h-[280px] w-[320px] text-accent lg:block"
+      >
+        <path
+          d="M120 0 C140 130, 230 210, 360 230"
+          stroke="currentColor"
+          strokeOpacity="0.32"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M185 0 C200 95, 265 155, 360 170"
+          stroke="currentColor"
+          strokeOpacity="0.22"
+          strokeWidth="1.25"
+          strokeDasharray="5 5"
+        />
+        <circle cx="222" cy="148" r="4" fill="currentColor" fillOpacity="0.45" />
+        <circle cx="290" cy="148" r="2.5" fill="currentColor" fillOpacity="0.35" />
+        <circle cx="290" cy="112" r="2.5" fill="currentColor" fillOpacity="0.25" />
+        <circle cx="326" cy="112" r="2.5" fill="currentColor" fillOpacity="0.35" />
+        <circle cx="326" cy="76" r="2.5" fill="currentColor" fillOpacity="0.25" />
+      </svg>
+
       {/* Left Editorial Panel */}
       <section className="flex flex-col justify-between border-b border-border bg-sidebar px-8 py-10 text-ink lg:col-span-5 lg:border-b-0 lg:border-r lg:px-12 lg:py-14">
-        <div className="flex items-center gap-2.5">
+        <div className="relative z-20 flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-md bg-accent text-white">
             <BrandMark className="h-4 w-4" />
           </span>
           <span className="text-xl font-semibold tracking-tight">Recall</span>
         </div>
 
-        <div className="my-10 space-y-8">
+        <div className="relative z-20 my-10 space-y-8">
           <div className="space-y-2.5">
             <h1 className="text-3xl font-semibold leading-tight text-ink sm:text-4xl">
               Know what you actually understand.
@@ -92,7 +119,7 @@ export function LoginPage() {
       </section>
 
       {/* Right Sign-In Card */}
-      <section className="flex items-center justify-center px-6 py-12 lg:col-span-7">
+      <section className="relative z-20 flex items-center justify-center px-6 py-12 lg:col-span-7">
         <div className="card-surface w-full max-w-md rounded-lg p-7 sm:p-8">
           <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
             <div className="min-w-0">

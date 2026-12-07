@@ -80,10 +80,10 @@ export function AppShell({
   const lowQuota = !byok && (user?.demo_calls_remaining ?? 0) <= 2;
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-paper md:flex-row">
-      {/* Desktop Collapsible Sidebar */}
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-paper md:h-screen md:flex-row md:overflow-hidden">
+      {/* Desktop Fixed-Height Collapsible Sidebar */}
       <aside
-        className={`hidden shrink-0 flex-col justify-between border-r border-border bg-sidebar transition-all duration-200 md:sticky md:top-0 md:flex md:h-screen ${
+        className={`hidden shrink-0 flex-col justify-between border-r border-border bg-sidebar transition-all duration-200 md:flex md:h-full ${
           collapsed ? "w-16 p-2.5" : "w-60 p-4"
         }`}
       >
@@ -289,7 +289,7 @@ export function AppShell({
         </nav>
       </header>
 
-      <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
+      <main className="min-w-0 flex-1 overflow-x-hidden md:overflow-y-auto">{children}</main>
 
       <ByokDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>

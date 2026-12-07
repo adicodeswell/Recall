@@ -8,8 +8,41 @@ from app.schemas.assessment import GeneratedQuestion, QuestionBatch
 
 
 def _normalize(text: str) -> str:
-    """Collapse whitespace and lowercase text for reliable excerpt matching."""
-    return " ".join(text.lower().split())
+    """Collapse whitespace, normalize common punctuation, and lowercase text."""
+    cleaned = (
+        text.replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+    )
+    return " ".join(cleaned.lower().split())
+
+
+def _excerpt_matches_chunk(normalized_excerpt: str, normalized_chunk: str) -> bool:
+    """Check that an excerpt (or its ellipsis-separated segments) appears in the chunk."""
+    if not normalized_excerpt:
+        return False
+    if normalized_excerpt in normalized_chunk:
+        return True
+
+    # Support excerpts joined with '...' or '…' as long as all segments appear in order
+    # and at least one segment is substantive (>= 12 chars).
+    if "..." in normalized_excerpt or "\u2026" in normalized_excerpt:
+        raw_parts = normalized_excerpt.replace("\u2026", "...").split("...")
+        parts = [part.strip() for part in raw_parts if part.strip()]
+        if not parts or not any(len(part) >= 12 for part in parts):
+            return False
+        cursor = 0
+        for part in parts:
+            idx = normalized_chunk.find(part, cursor)
+            if idx == -1:
+                return False
+            cursor = idx + len(part)
+        return True
+
+    return False
 
 
 def _is_valid_evidence(question: GeneratedQuestion, chunk_map: dict[str, str]) -> bool:
@@ -20,9 +53,7 @@ def _is_valid_evidence(question: GeneratedQuestion, chunk_map: dict[str, str]) -
             return False
 
         normalized_excerpt = _normalize(item.excerpt)
-        if not normalized_excerpt:
-            return False
-        if normalized_excerpt not in _normalize(raw_chunk):
+        if not _excerpt_matches_chunk(normalized_excerpt, _normalize(raw_chunk)):
             return False
     return True
 

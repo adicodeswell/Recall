@@ -115,6 +115,12 @@ export function WorkspacePage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [statusStep, setStatusStep] = useState<string | null>(null);
+  const [statusDetail, setStatusDetail] = useState<string | null>(null);
+  const [libraryAddOpen, setLibraryAddOpen] = useState(false);
+  const [libraryFile, setLibraryFile] = useState<File | null>(null);
+  const [librarySubject, setLibrarySubject] = useState("");
+  const [libraryUploading, setLibraryUploading] = useState(false);
+  const [libraryNotice, setLibraryNotice] = useState<string | null>(null);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [byokDrawerOpen, setByokDrawerOpen] = useState(false);
 
@@ -167,6 +173,48 @@ export function WorkspacePage() {
     }
   }
 
+  async function handleAddToLibrary() {
+    if (!token || !libraryFile || libraryUploading) return;
+    setError(null);
+    setLibraryNotice(null);
+    setLibraryUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", libraryFile);
+      if (librarySubject.trim()) {
+        formData.append("subject_tag", librarySubject.trim());
+      }
+      if (startPage.trim()) formData.append("start_page", startPage.trim());
+      if (endPage.trim()) formData.append("end_page", endPage.trim());
+      if (chunkSize.trim()) formData.append("chunk_size", chunkSize.trim());
+      if (chunkOverlap.trim()) formData.append("chunk_overlap", chunkOverlap.trim());
+
+      const ingested = await apiClient.ingestFile(token, formData);
+      await loadWorkspaceContext();
+      setSelectedDocIds((prev) =>
+        prev.includes(ingested.document_id) ? prev : [ingested.document_id, ...prev]
+      );
+      setLibraryNotice(
+        ingested.already_existed
+          ? `Reused existing index for ${ingested.source_name}.`
+          : `Indexed ${ingested.source_name} (${ingested.page_count} pages, ${ingested.chunk_count} chunks) and saved to your library.`
+      );
+      setLibraryFile(null);
+      setLibrarySubject("");
+      setLibraryAddOpen(false);
+    } catch (err) {
+      setError({
+        code: err instanceof ApiClientError ? err.code : undefined,
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : "Failed to index document into library.",
+      });
+    } finally {
+      setLibraryUploading(false);
+    }
+  }
+
   async function handleStartSession(e: FormEvent) {
     e.preventDefault();
     if (!token || submitting) return;
@@ -183,7 +231,10 @@ export function WorkspacePage() {
           setSubmitting(false);
           return;
         }
-        setStatusStep("Reading and indexing notes...");
+        setStatusStep("Reading, chunking, and embedding your study material...");
+        setStatusDetail(
+          "Large textbooks can take 10–25 seconds on first upload. Once indexed, future sessions start faster."
+        );
         const formData = new FormData();
         formData.append("file", file);
         if (subjectTag.trim()) formData.append("subject_tag", subjectTag.trim());
@@ -201,7 +252,8 @@ export function WorkspacePage() {
           setSubmitting(false);
           return;
         }
-        setStatusStep("Indexing pasted notes...");
+        setStatusStep("Chunking and indexing your pasted notes...");
+        setStatusDetail("Preparing searchable sections for question generation.");
         const ingested = await apiClient.ingestText(token, {
           title: pastedTitle.trim() || "Pasted Notes",
           subject_tag: subjectTag.trim() || null,
@@ -220,7 +272,10 @@ export function WorkspacePage() {
         targetDocIds = selectedDocIds;
       }
 
-      setStatusStep("Generating source-grounded questions...");
+      setStatusStep("Selecting primary sections and generating questions...");
+      setStatusDetail(
+        "Verifying source citations and hiding rubrics. This may take a few seconds."
+      );
       const session = await apiClient.createSession(
         token,
         {
@@ -251,6 +306,7 @@ export function WorkspacePage() {
     } finally {
       setSubmitting(false);
       setStatusStep(null);
+      setStatusDetail(null);
     }
   }
 
@@ -261,7 +317,7 @@ export function WorkspacePage() {
 
   return (
     <AppShell byokOpen={byokDrawerOpen} onByokOpenChange={setByokDrawerOpen}>
-      <div className="mx-auto max-w-6xl px-4 py-5 sm:px-8">
+      <div className="mx-auto max-w-6xl px-4 pt-8 pb-6 sm:px-8">
         <div className="border-b border-border pb-3">
           <h1 className="text-2xl font-semibold text-ink sm:text-3xl">
             Start a revision session
@@ -352,7 +408,7 @@ export function WorkspacePage() {
                             Drop your study notes here, or click to browse
                           </div>
                           <div className="mt-1 font-mono text-xs text-ink-muted">
-                            PDF · TXT · MD · DOCX (up to 25 MB, 500 pages)
+                            PDF · TXT · MD · DOCX (up to 50 MB, 1,500 pages)
                           </div>
                         </div>
                       )}
@@ -409,10 +465,67 @@ export function WorkspacePage() {
                 )}
 
                 {tab === "library" && (
-                  <div>
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-ink-muted">
+                        Pre-indexed documents start revision sessions immediately.
+                      </span>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setLibraryAddOpen((v) => !v);
+                          setLibraryNotice(null);
+                        }}
+                        className="px-3 py-1.5 text-xs"
+                      >
+                        {libraryAddOpen ? "Cancel" : "+ Add material"}
+                      </Button>
+                    </div>
+
+                    {libraryNotice && (
+                      <div className="rounded-md border border-sky-500/35 bg-sky-500/15 px-3.5 py-2 text-xs text-sky-200">
+                        {libraryNotice}
+                      </div>
+                    )}
+
+                    {libraryAddOpen && (
+                      <div className="space-y-3 rounded-md border border-border bg-inset/70 p-3.5">
+                        <div className="text-xs font-medium text-ink">
+                          Pre-index a file into your library
+                        </div>
+                        <input
+                          type="file"
+                          accept=".pdf,.txt,.md,.docx"
+                          onChange={(e) => setLibraryFile(e.target.files?.[0] ?? null)}
+                          className="block w-full text-xs text-ink-muted file:mr-3 file:rounded-md file:border file:border-border file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink hover:file:bg-inset cursor-pointer"
+                        />
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            value={librarySubject}
+                            onChange={(e) => setLibrarySubject(e.target.value)}
+                            placeholder="Subject tag (optional)"
+                            className="w-full rounded-md border border-border bg-surface px-3 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+                          />
+                          <Button
+                            onClick={() => void handleAddToLibrary()}
+                            disabled={!libraryFile || libraryUploading}
+                            className="shrink-0 px-3.5 py-1.5 text-xs"
+                          >
+                            {libraryUploading ? "Indexing..." : "Index & save"}
+                          </Button>
+                        </div>
+                        {libraryUploading && (
+                          <p className="text-xs text-ink-muted">
+                            Extracting pages, chunking, and computing local embeddings. Large PDFs may take 10–25 seconds.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {library.length === 0 ? (
                       <div className="rounded-md border border-dashed border-border bg-inset/50 px-4 py-6 text-center text-sm text-ink-muted">
-                        No indexed documents yet. Upload a file or paste notes to build your library.
+                        No indexed documents yet. Click <span className="font-medium text-ink">+ Add material</span> above or upload a file to build your library.
                       </div>
                     ) : (
                       <ul className="divide-y divide-border rounded-md border border-border bg-surface">
@@ -770,6 +883,27 @@ export function WorkspacePage() {
           </aside>
         </div>
       </div>
+
+      {submitting && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-paper/90 px-4"
+        >
+          <div className="card-surface w-full max-w-md rounded-lg p-6 text-center">
+            <div
+              className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-border border-t-accent"
+              aria-hidden="true"
+            />
+            <h2 className="mt-4 text-lg font-semibold text-ink">
+              {statusStep ?? "Preparing your revision session..."}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+              {statusDetail ?? "This may take a moment depending on document size."}
+            </p>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

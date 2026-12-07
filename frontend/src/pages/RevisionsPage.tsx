@@ -85,7 +85,7 @@ export function RevisionsPage() {
 
   return (
     <AppShell byokOpen={byokDrawerOpen} onByokOpenChange={setByokDrawerOpen}>
-      <div className="mx-auto max-w-5xl space-y-7 px-4 py-7 sm:px-8">
+      <div className="mx-auto max-w-5xl space-y-7 px-4 pt-8 pb-6 sm:px-8">
         <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-3xl font-semibold text-ink">Revision Hub</h1>
